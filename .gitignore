@@ -1,0 +1,16 @@
+# live feeder output — regenerated every second
+data.json
+data.json.tmp
+
+# python
+__pycache__/
+*.pyc
+.venv/
+
+# logs
+*.log
+
+# editor scratch
+.DS_Store
+.vscode/
+.idea/

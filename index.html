@@ -1,0 +1,515 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+<meta name="theme-color" content="#000000">
+<meta name="apple-mobile-web-app-capable" content="yes">
+<meta name="apple-mobile-web-app-status-bar-style" content="black">
+<meta name="apple-mobile-web-app-title" content="Discovery">
+<title>DISCOVERY ONE — GPC</title>
+<link rel="preconnect" href="https://fonts.googleapis.com">
+<link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+<link href="https://fonts.googleapis.com/css2?family=Michroma&family=Major+Mono+Display&display=swap" rel="stylesheet">
+<style>
+  *,*::before,*::after { box-sizing: border-box; margin: 0; padding: 0; }
+  html, body {
+    width: 100%; height: 100%;
+    background: #000;
+    color: #f0f0f0;
+    font-family: 'Michroma', 'Eurostile', 'Tahoma', sans-serif;
+    overflow: hidden;
+    cursor: none;
+    -webkit-font-smoothing: antialiased;
+  }
+  .grid {
+    width: 100vw; height: 100vh;
+    display: grid;
+    grid-template-columns: repeat(4, 1fr);
+    grid-template-rows: repeat(3, 1fr);
+    gap: 8px;
+    padding: 8px;
+  }
+
+  /* phone portrait — reflow to 2 columns, scrollable */
+  @media (orientation: portrait) and (max-width: 900px) {
+    html, body { overflow-y: auto; cursor: default; }
+    .grid {
+      height: auto;
+      min-height: 100vh;
+      grid-template-columns: repeat(2, 1fr);
+      grid-template-rows: repeat(6, minmax(180px, 26vw));
+      gap: 6px;
+      padding: 6px;
+    }
+    .panel { padding: 8px 10px 6px 10px; }
+    .panel .head { font-size: 11px; }
+    .panel .head .tag { font-size: 9px; }
+    .panel .foot { font-size: 8px; }
+  }
+
+  /* tablet portrait — keep 4 columns but allow scroll if tight */
+  @media (orientation: portrait) and (min-width: 901px) {
+    html, body { overflow-y: auto; }
+    .grid { height: auto; min-height: 100vh; }
+  }
+  .panel {
+    position: relative;
+    background: #000;
+    border: 1px solid currentColor;
+    display: flex;
+    flex-direction: column;
+    overflow: hidden;
+    padding: 10px 12px 8px 12px;
+    min-height: 0;
+  }
+  .panel .head {
+    display: flex; justify-content: space-between; align-items: baseline;
+    font-size: 13px;
+    letter-spacing: 0.22em;
+    text-transform: uppercase;
+    padding-bottom: 6px;
+    border-bottom: 1px solid currentColor;
+  }
+  .panel .head .tag { opacity: 0.5; font-size: 10px; letter-spacing: 0.18em; }
+  .panel .body {
+    flex: 1 1 auto;
+    min-height: 0;
+    display: flex;
+    flex-direction: column;
+    justify-content: center;
+    padding: 6px 0;
+  }
+  .panel .foot {
+    font-size: 9px;
+    letter-spacing: 0.18em;
+    opacity: 0.55;
+    text-transform: uppercase;
+    padding-top: 6px;
+    border-top: 1px dashed currentColor;
+    display: flex; justify-content: space-between; gap: 6px;
+    white-space: nowrap; overflow: hidden;
+  }
+  .panel svg { width: 100%; height: 100%; display: block; }
+
+  .blink { animation: blink 1.6s steps(2, end) infinite; }
+  @keyframes blink { 50% { opacity: 0; } }
+
+  /* canonical 2001-cockpit palette — saturated, flat, no gradients */
+  .c-red     { color: #ff2818; }
+  .c-orange  { color: #ff7a00; }
+  .c-yellow  { color: #ffd400; }
+  .c-green   { color: #2ce05a; }
+  .c-cyan    { color: #00d8e8; }
+  .c-magenta { color: #ff2da0; }
+  .c-white   { color: #e6e6e6; }
+
+  /* monospace numerics for tabular columns */
+  .mono { font-family: 'Major Mono Display', ui-monospace, monospace; letter-spacing: 0.04em; }
+
+  text { font-family: 'Michroma', sans-serif; fill: currentColor; }
+  text.mono { font-family: 'Major Mono Display', ui-monospace, monospace; }
+</style>
+</head>
+<body>
+
+<div class="grid" id="grid"></div>
+
+<script>
+"use strict";
+
+// ─── data layer ─────────────────────────────────────────────────────────
+let DATA = null;
+const hist = { net: [], con: [] };
+const HIST_LEN = 60;
+
+async function poll() {
+  try {
+    const r = await fetch("data.json?ts=" + Date.now(), { cache: "no-store" });
+    if (r.ok) DATA = await r.json();
+  } catch (e) {}
+  if (DATA) {
+    const s = DATA.stats || {};
+    const rx = s["net.dn"]?.value ?? 0;
+    const tx = s["net.up"]?.value ?? 0;
+    pushHist("net", rx + tx);
+    const con = +(s["tcp.est"]?.raw || 0);
+    pushHist("con", con);
+  }
+  render();
+}
+function pushHist(k, v) {
+  hist[k].push(v);
+  if (hist[k].length > HIST_LEN) hist[k].shift();
+}
+
+// ─── panel scaffold ─────────────────────────────────────────────────────
+const PANELS = [
+  { id: "cpu",  label: "CPU",       tag: "GPC-01", cls: "c-orange",  build: buildCPU,  render: renderCPU  },
+  { id: "mem",  label: "MEM",       tag: "GPC-02", cls: "c-cyan",    build: buildBar,  render: renderMEM  },
+  { id: "net",  label: "NET",       tag: "COM",    cls: "c-magenta", build: buildLine, render: renderNET  },
+  { id: "tmp",  label: "TMP",       tag: "THM",    cls: "c-yellow",  build: buildList, render: renderTMP  },
+  { id: "load", label: "LOAD",      tag: "GPC-03", cls: "c-green",   build: buildLoad, render: renderLOAD },
+  { id: "dsk",  label: "DSK",       tag: "I/O",    cls: "c-cyan",    build: buildDisk, render: renderDSK  },
+  { id: "proc", label: "PROC",      tag: "TOP",    cls: "c-orange",  build: buildList, render: renderPROC },
+  { id: "con",  label: "CON",       tag: "NET-1",  cls: "c-green",   build: buildSpark,render: renderCON  },
+  { id: "cld5", label: "CLD · 5H",  tag: "QUOTA",  cls: "c-red",     build: buildVBar, render: ctx => renderCLD(ctx, "claude.session_pct") },
+  { id: "cldo", label: "CLD · 7D O",tag: "OPUS",   cls: "c-red",     build: buildVBar, render: ctx => renderCLD(ctx, "claude.opus_week_pct") },
+  { id: "clds", label: "CLD · 7D S",tag: "SONNET", cls: "c-red",     build: buildVBar, render: ctx => renderCLD(ctx, "claude.sonnet_week_pct") },
+  { id: "upt",  label: "UPT",       tag: "MET",    cls: "c-white",   build: buildClock,render: renderUPT  },
+];
+
+function svgEl(tag, attrs = {}) {
+  const e = document.createElementNS("http://www.w3.org/2000/svg", tag);
+  for (const k in attrs) e.setAttribute(k, attrs[k]);
+  return e;
+}
+function el(tag, cls, text) {
+  const e = document.createElement(tag);
+  if (cls) e.className = cls;
+  if (text != null) e.textContent = text;
+  return e;
+}
+
+function mount() {
+  const grid = document.getElementById("grid");
+  for (const p of PANELS) {
+    const panel = el("div", "panel " + p.cls);
+    const head  = el("div", "head");
+    head.append(el("span", null, p.label), el("span", "tag", p.tag));
+    const body  = el("div", "body");
+    const foot  = el("div", "foot");
+    foot.append(el("span", "foot-l", "—"), el("span", "blink", "█"));
+    panel.append(head, body, foot);
+    grid.append(panel);
+    p.body = body; p.foot = foot.firstChild;
+    p.build(p);
+  }
+}
+
+// ─── panel builders (DOM scaffolds reused across ticks) ─────────────────
+function buildCPU(p) {
+  const svg = svgEl("svg", { viewBox: "0 0 100 100", preserveAspectRatio: "xMidYMid meet" });
+  // background ring + tick marks
+  const ring = svgEl("circle", { cx: 50, cy: 50, r: 38, fill: "none", stroke: "currentColor", "stroke-width": 0.5, opacity: 0.25 });
+  svg.append(ring);
+  for (let i = 0; i < 12; i++) {
+    const a = (i / 12) * Math.PI * 2 - Math.PI / 2;
+    svg.append(svgEl("line", {
+      x1: 50 + Math.cos(a) * 40, y1: 50 + Math.sin(a) * 40,
+      x2: 50 + Math.cos(a) * 42, y2: 50 + Math.sin(a) * 42,
+      stroke: "currentColor", "stroke-width": 0.6, opacity: 0.35,
+    }));
+  }
+  const wedges = svgEl("g", { id: "wedges" });
+  const centerLabel = svgEl("text", { x: 50, y: 53, "text-anchor": "middle", "font-size": 8, "letter-spacing": "0.15em" });
+  centerLabel.textContent = "—";
+  svg.append(wedges, centerLabel);
+  p.body.append(svg);
+  p._wedges = wedges; p._center = centerLabel;
+}
+function buildBar(p) {
+  const wrap = el("div");
+  const num = el("div", "mono"); num.style.cssText = "font-size:32px; letter-spacing:0.05em; padding:6px 0;";
+  num.textContent = "—";
+  const bar = el("div");
+  bar.style.cssText = "position:relative; height:22px; border:1px solid currentColor;";
+  const fill = el("div");
+  fill.style.cssText = "position:absolute; left:0; top:0; bottom:0; width:0; background:currentColor;";
+  bar.append(fill);
+  const sub = el("div", "mono"); sub.style.cssText = "font-size:11px; opacity:0.7; padding-top:8px;";
+  sub.textContent = "—";
+  wrap.append(num, bar, sub);
+  p.body.append(wrap);
+  p._num = num; p._fill = fill; p._sub = sub;
+}
+function buildLine(p) {
+  const svg = svgEl("svg", { viewBox: "0 0 200 100", preserveAspectRatio: "none" });
+  // baseline + axis ticks
+  for (let i = 1; i < 4; i++) {
+    svg.append(svgEl("line", { x1: 0, y1: i * 25, x2: 200, y2: i * 25, stroke: "currentColor", "stroke-width": 0.3, opacity: 0.18 }));
+  }
+  const path = svgEl("path", { fill: "none", stroke: "currentColor", "stroke-width": 1.3 });
+  const txt  = svgEl("text", { x: 4, y: 12, "font-size": 7, "letter-spacing": "0.15em", opacity: 0.6 });
+  txt.textContent = "TOTAL";
+  svg.append(path, txt);
+  p.body.append(svg);
+  p._path = path;
+}
+function buildList(p) {
+  const list = el("div", "mono");
+  list.style.cssText = "font-size:12px; line-height:1.5; letter-spacing:0.05em; overflow:hidden;";
+  list.textContent = "—";
+  p.body.append(list);
+  p._list = list;
+}
+function buildLoad(p) {
+  const wrap = el("div");
+  wrap.style.cssText = "display:flex; flex-direction:column; gap:10px;";
+  ["1m", "5m", "15m"].forEach(k => {
+    const row = el("div");
+    row.style.cssText = "display:flex; align-items:center; gap:8px;";
+    const lbl = el("span", "mono", k.padStart(3));
+    lbl.style.cssText = "font-size:11px; opacity:0.7; min-width:32px;";
+    const bar = el("div");
+    bar.style.cssText = "position:relative; height:14px; flex:1 1 auto; border:1px solid currentColor;";
+    const fill = el("div");
+    fill.style.cssText = "position:absolute; left:0; top:0; bottom:0; width:0; background:currentColor;";
+    bar.append(fill);
+    const val = el("span", "mono", "—");
+    val.style.cssText = "font-size:13px; min-width:48px; text-align:right;";
+    row.append(lbl, bar, val);
+    wrap.append(row);
+    p["_load_" + k] = { fill, val };
+  });
+  p.body.append(wrap);
+}
+function buildDisk(p) {
+  const wrap = el("div");
+  wrap.style.cssText = "display:flex; flex-direction:column; gap:14px;";
+  ["R", "W"].forEach(k => {
+    const row = el("div");
+    row.style.cssText = "display:flex; align-items:baseline; gap:14px; justify-content:space-between;";
+    const lbl = el("span", null, k);
+    lbl.style.cssText = "font-size:18px; opacity:0.7; letter-spacing:0.2em;";
+    const val = el("span", "mono", "—");
+    val.style.cssText = "font-size:28px; letter-spacing:0.04em;";
+    row.append(lbl, val);
+    wrap.append(row);
+    p["_dsk_" + k] = val;
+  });
+  p.body.append(wrap);
+}
+function buildSpark(p) {
+  const wrap = el("div");
+  wrap.style.cssText = "display:flex; flex-direction:column; height:100%; justify-content:space-between;";
+  const num = el("div", "mono");
+  num.style.cssText = "font-size:46px; letter-spacing:0.05em; text-align:center; padding:6px 0;";
+  num.textContent = "—";
+  const svg = svgEl("svg", { viewBox: "0 0 200 40", preserveAspectRatio: "none", style: "height:40px;" });
+  const path = svgEl("path", { fill: "none", stroke: "currentColor", "stroke-width": 1.2 });
+  svg.append(path);
+  wrap.append(num, svg);
+  p.body.append(wrap);
+  p._num = num; p._path = path;
+}
+function buildVBar(p) {
+  const wrap = el("div");
+  wrap.style.cssText = "display:flex; flex-direction:row; align-items:stretch; gap:14px; height:100%;";
+  const bar = el("div");
+  bar.style.cssText = "position:relative; width:34px; border:1px solid currentColor; flex:0 0 auto;";
+  const fill = el("div");
+  fill.style.cssText = "position:absolute; left:0; right:0; bottom:0; height:0; background:currentColor;";
+  // tick marks down the side of the bar
+  for (let i = 1; i < 10; i++) {
+    const tick = el("div");
+    tick.style.cssText = `position:absolute; left:-4px; right:-4px; top:${i*10}%; height:1px; background:currentColor; opacity:0.4;`;
+    bar.append(tick);
+  }
+  bar.append(fill);
+  const right = el("div");
+  right.style.cssText = "display:flex; flex-direction:column; justify-content:center; gap:6px; flex:1 1 auto;";
+  const pct = el("div", "mono");
+  pct.style.cssText = "font-size:38px; letter-spacing:0.04em;";
+  pct.textContent = "—";
+  const lbl = el("div");
+  lbl.style.cssText = "font-size:10px; letter-spacing:0.2em; opacity:0.7;";
+  lbl.textContent = "UTIL";
+  const reset = el("div", "mono");
+  reset.style.cssText = "font-size:11px; opacity:0.7; letter-spacing:0.05em;";
+  reset.textContent = "RESET —";
+  right.append(pct, lbl, reset);
+  wrap.append(bar, right);
+  p.body.append(wrap);
+  p._fill = fill; p._pct = pct; p._reset = reset;
+}
+function buildClock(p) {
+  const wrap = el("div");
+  wrap.style.cssText = "display:flex; flex-direction:column; justify-content:center; gap:10px;";
+  const big = el("div", "mono");
+  big.style.cssText = "font-size:30px; letter-spacing:0.06em; text-align:center;";
+  big.textContent = "—";
+  const sub = el("div");
+  sub.style.cssText = "font-size:10px; letter-spacing:0.2em; opacity:0.7; text-align:center;";
+  sub.textContent = "MISSION ELAPSED";
+  wrap.append(big, sub);
+  p.body.append(wrap);
+  p._big = big;
+}
+
+// ─── panel renderers (per-tick updates) ─────────────────────────────────
+function renderCPU(p) {
+  const stats = DATA?.stats || {};
+  const cores = Object.keys(stats).filter(k => /^cpu\.\d+$/.test(k)).sort((a, b) =>
+    +a.split(".")[1] - +b.split(".")[1]);
+  while (p._wedges.firstChild) p._wedges.removeChild(p._wedges.firstChild);
+  const n = cores.length;
+  if (!n) return;
+  const cx = 50, cy = 50, rMax = 38;
+  for (let i = 0; i < n; i++) {
+    const v = stats[cores[i]].value;
+    const a0 = (i / n) * Math.PI * 2 - Math.PI / 2;
+    const a1 = ((i + 1) / n) * Math.PI * 2 - Math.PI / 2 - 0.01;
+    const r  = Math.max(2, v * rMax);
+    // sector path
+    const x0 = cx + Math.cos(a0) * r, y0 = cy + Math.sin(a0) * r;
+    const x1 = cx + Math.cos(a1) * r, y1 = cy + Math.sin(a1) * r;
+    const large = (a1 - a0) > Math.PI ? 1 : 0;
+    const d = `M ${cx} ${cy} L ${x0} ${y0} A ${r} ${r} 0 ${large} 1 ${x1} ${y1} Z`;
+    p._wedges.append(svgEl("path", { d, fill: "currentColor", opacity: 0.85 }));
+  }
+  const avg = stats["cpu.total"]?.raw || "—";
+  p._center.textContent = avg;
+  p.foot.textContent = `${n} CORES`;
+}
+function renderMEM(p) {
+  const m = DATA?.stats?.["mem.used"];
+  if (!m) return;
+  p._num.textContent = m.raw;
+  p._fill.style.width = Math.round(m.value * 100) + "%";
+  p._sub.textContent = m.sub.toUpperCase();
+  p.foot.textContent = `${Math.round(m.value * 100)}% USED`;
+}
+function renderNET(p) {
+  if (!hist.net.length) return;
+  const w = 200, h = 100;
+  const max = Math.max(0.05, ...hist.net);
+  const d = hist.net.map((v, i) => {
+    const x = (i / (HIST_LEN - 1)) * w;
+    const y = h - (v / max) * h * 0.9 - 4;
+    return (i === 0 ? "M" : "L") + x.toFixed(1) + " " + y.toFixed(1);
+  }).join(" ");
+  p._path.setAttribute("d", d);
+  const tx = DATA?.stats?.["net.up"]?.raw || "—";
+  const rx = DATA?.stats?.["net.dn"]?.raw || "—";
+  p.foot.textContent = `RX ${rx}   TX ${tx}`;
+}
+function renderTMP(p) {
+  const stats = DATA?.stats || {};
+  const temps = Object.entries(stats)
+    .filter(([k]) => k.startsWith("temp."))
+    .map(([, v]) => v)
+    .sort((a, b) => parseFloat(b.sub) - parseFloat(a.sub))
+    .slice(0, 5);
+  if (!temps.length) { p._list.textContent = "NO SENSORS"; return; }
+  p._list.innerHTML = "";
+  for (const t of temps) {
+    const row = el("div");
+    row.style.cssText = "display:flex; justify-content:space-between; gap:8px;";
+    const lbl = el("span", null, t.label.slice(0, 14));
+    lbl.style.opacity = "0.65";
+    const val = el("span", null, t.raw);
+    row.append(lbl, val);
+    p._list.append(row);
+  }
+  p.foot.textContent = `${temps.length} SENSORS`;
+}
+function renderLOAD(p) {
+  const stats = DATA?.stats || {};
+  for (const k of ["1m", "5m", "15m"]) {
+    const s = stats["load." + k];
+    const slot = p["_load_" + k];
+    if (!s || !slot) continue;
+    slot.fill.style.width = Math.round(s.value * 100) + "%";
+    slot.val.textContent = s.raw;
+  }
+  const r = stats["procs.running"];
+  p.foot.textContent = r ? `${r.sub.toUpperCase()}` : "—";
+}
+function renderDSK(p) {
+  const r = DATA?.stats?.["disk.r"];
+  const w = DATA?.stats?.["disk.w"];
+  if (r) p._dsk_R.textContent = r.raw;
+  if (w) p._dsk_W.textContent = w.raw;
+  p.foot.textContent = "BLK I/O";
+}
+function renderPROC(p) {
+  const procs = (DATA?.procs || []).slice(0, 6);
+  if (!procs.length) { p._list.textContent = "—"; return; }
+  p._list.innerHTML = "";
+  for (const pr of procs) {
+    const row = el("div");
+    row.style.cssText = "display:flex; justify-content:space-between; gap:8px;";
+    const lbl = el("span", null, pr.label.slice(0, 14));
+    const val = el("span", null, `${(pr.cpu * 100).toFixed(1)}%`);
+    val.style.opacity = "0.85";
+    row.append(lbl, val);
+    p._list.append(row);
+  }
+  p.foot.textContent = `TOP ${procs.length}`;
+}
+function renderCON(p) {
+  const c = +(DATA?.stats?.["tcp.est"]?.raw || 0);
+  p._num.textContent = String(c).padStart(3, "0");
+  if (!hist.con.length) return;
+  const w = 200, h = 40;
+  const max = Math.max(1, ...hist.con);
+  const d = hist.con.map((v, i) => {
+    const x = (i / (HIST_LEN - 1)) * w;
+    const y = h - (v / max) * h * 0.9 - 2;
+    return (i === 0 ? "M" : "L") + x.toFixed(1) + " " + y.toFixed(1);
+  }).join(" ");
+  p._path.setAttribute("d", d);
+  const tot = DATA?.stats?.["tcp.total"]?.raw || "—";
+  p.foot.textContent = `EST · ${tot} TOTAL`;
+}
+function renderCLD(p, key) {
+  const s = DATA?.stats?.[key];
+  if (!s) { p._pct.textContent = "—"; p._reset.textContent = "RESET —"; return; }
+  const pct = Math.round(s.value * 100);
+  p._fill.style.height = pct + "%";
+  p._pct.textContent = pct.toString().padStart(2, "0") + "%";
+  // sub looks like "reset in 1h 23m · live" — extract reset and source
+  const m = /reset in ([^·]+?)(?:\s*·\s*(\w+))?$/i.exec(s.sub || "");
+  if (m) {
+    p._reset.textContent = "RESET " + m[1].trim().toUpperCase();
+    p.foot.textContent = (m[2] || "LIVE").toUpperCase();
+  } else {
+    p._reset.textContent = (s.sub || "").toUpperCase();
+    p.foot.textContent = "LIVE";
+  }
+}
+function renderUPT(p) {
+  const s = DATA?.stats?.uptime;
+  if (!s) return;
+  // feeder exposes uptime.seconds (added in feeder.py); fall back to sub
+  let secs = s.seconds;
+  if (typeof secs === "number") {
+    const drift = (Date.now() / 1000) - (DATA.ts || Date.now() / 1000);
+    secs = secs + drift;
+  }
+  if (typeof secs === "number") {
+    const d = Math.floor(secs / 86400);
+    const h = Math.floor((secs % 86400) / 3600);
+    const m = Math.floor((secs % 3600) / 60);
+    const ss = Math.floor(secs % 60);
+    p._big.textContent =
+      String(d).padStart(3, "0") + " · " +
+      String(h).padStart(2, "0") + ":" +
+      String(m).padStart(2, "0") + ":" +
+      String(ss).padStart(2, "0");
+  } else {
+    p._big.textContent = (s.sub || s.raw || "—").toUpperCase();
+  }
+  p.foot.textContent = "GPC TICK";
+}
+
+// ─── tick ───────────────────────────────────────────────────────────────
+function render() {
+  for (const p of PANELS) {
+    try { p.render(p); } catch (e) { /* keep cockpit alive */ }
+  }
+}
+
+mount();
+poll();
+setInterval(poll, 1000);
+// UPT seconds ticks locally even between feeder polls
+setInterval(() => { try { renderUPT(PANELS.find(p => p.id === "upt")); } catch (e) {} }, 1000);
+
+// any user input ends the session (helpful when run outside the idle watcher)
+["mousemove", "keydown", "wheel", "touchstart"].forEach(ev =>
+  window.addEventListener(ev, () => { /* idle-watcher kills via SIGTERM; nothing to do here */ }, { passive: true }));
+</script>
+</body>
+</html>
