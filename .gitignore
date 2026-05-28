@@ -14,3 +14,14 @@ __pycache__/
 .DS_Store
 .vscode/
 .idea/
+
+# native: .NET (Windows .scr) build output
+native/windows/**/bin/
+native/windows/**/obj/
+# hal.html is synced into web/ at build time — don't commit the copy
+native/windows/DiscoverySaver/web/hal.html
+
+# native: macOS (.saver) build output
+native/macos/**/build/
+native/macos/**/DerivedData/
+*.saver

@@ -1,0 +1,19 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<!DOCTYPE plist PUBLIC "-//Apple//DTD PLIST 1.0//EN" "http://www.apple.com/DTDs/PropertyList-1.0.dtd">
+<plist version="1.0">
+<dict>
+  <key>CFBundleDevelopmentRegion</key>     <string>en</string>
+  <key>CFBundleExecutable</key>            <string>DiscoverySaver</string>
+  <key>CFBundleIdentifier</key>            <string>com.deadjim.discoverysaver</string>
+  <key>CFBundleName</key>                  <string>DiscoverySaver</string>
+  <key>CFBundlePackageType</key>           <string>BNDL</string>
+  <key>CFBundleShortVersionString</key>    <string>1.0</string>
+  <key>CFBundleVersion</key>               <string>1</string>
+  <key>LSMinimumSystemVersion</key>        <string>11.0</string>
+  <!-- ScreenSaverEngine instantiates this class (set via @objc on the Swift type) -->
+  <key>NSPrincipalClass</key>              <string>DiscoverySaverView</string>
+  <!-- allow the Claude usage API + web fonts to load from the saver process -->
+  <key>NSAppTransportSecurity</key>
+  <dict><key>NSAllowsArbitraryLoads</key><true/></dict>
+</dict>
+</plist>

@@ -6,7 +6,8 @@ set -u
 HERE="$(cd "$(dirname "$0")" && pwd)"
 PORT="${DISCOVERY_PORT:-8732}"
 BIND="${DISCOVERY_BIND:-0.0.0.0}"
-URL="http://127.0.0.1:${PORT}/index.html"
+PAGE="${DISCOVERY_PAGE:-index.html}"   # index.html = v1 (Mother), hal.html = v2 (HAL)
+URL="http://127.0.0.1:${PORT}/${PAGE}?v=$(date +%s)"   # cache-bust so each launch loads fresh
 PROFILE_DIR="${HOME}/.cache/discovery-chrome-profile"
 
 CHROME_LIMITS=(
@@ -15,22 +16,28 @@ CHROME_LIMITS=(
   --disable-gpu-process-crash-limit
 )
 
+FEEDER_PID=""; SERVER_PID=""; WATCHDOG_PID=""
 cleanup() {
   trap - EXIT INT TERM
-  if [[ -n "${PROFILE_DIR:-}" ]]; then
-    pkill -KILL -f "user-data-dir=${PROFILE_DIR}" 2>/dev/null || true
-  fi
-  kill -TERM 0 2>/dev/null || true
-  sleep 0.3
-  kill -KILL 0 2>/dev/null || true
+  pkill -KILL -f "user-data-dir=${PROFILE_DIR}" 2>/dev/null || true
+  for pid in $FEEDER_PID $SERVER_PID $WATCHDOG_PID; do kill "$pid" 2>/dev/null || true; done
+  # belt-and-suspenders: match by pattern in case PIDs were reparented
+  pkill -f "http.server ${PORT}" 2>/dev/null || true
+  pkill -f "${HERE}/feeder.py" 2>/dev/null || true
 }
 trap cleanup EXIT INT TERM
-set -m
+
+# preflight: clear any stale instance still holding our port / profile, so a
+# crashed previous launch can't orphan a server that blocks this one's bind.
+pkill -KILL -f "user-data-dir=${PROFILE_DIR}" 2>/dev/null || true
+pkill -f "http.server ${PORT}" 2>/dev/null || true
+pkill -f "${HERE}/feeder.py" 2>/dev/null || true
+sleep 0.3
 
 cd "$HERE"
 
-# 1. metrics feeder (writes data.json)
-python3 feeder.py >/tmp/discovery-feeder.log 2>&1 &
+# 1. metrics feeder (writes data.json) — full path so cleanup can match it
+python3 "${HERE}/feeder.py" >/tmp/discovery-feeder.log 2>&1 &
 FEEDER_PID=$!
 
 # 2. tiny static server scoped to this dir
@@ -50,7 +57,29 @@ if [[ "$BIND" == "0.0.0.0" || "$BIND" == "::" ]]; then
     | awk -v p="$PORT" '$2!="lo"{split($4,a,"/"); printf "  http://%s:%s/\n", a[1], p}'
 fi
 
-# 3. chrome kiosk
+# 3. keep the display awake & unlocked for the kiosk's lifetime.
+#    Lock / idle / lid / suspend are disabled in dconf, but cinnamon-screensaver
+#    can still be forced active (e.g. a lock-on-resume). cinnamon-screensaver-command
+#    has no --inhibit in this build, so a watchdog deactivates it on a short loop.
+HAVE_CSS=0
+command -v cinnamon-screensaver-command >/dev/null 2>&1 && HAVE_CSS=1
+if [[ -n "${DISPLAY:-}" ]]; then
+  xset s off s noblank -dpms 2>/dev/null || true
+  xset dpms force on 2>/dev/null || true
+  [[ $HAVE_CSS == 1 ]] && cinnamon-screensaver-command -d 2>/dev/null || true
+fi
+
+# watchdog — every 20s, dismiss any active lock and re-assert no-blank.
+#  `-d` (--deactivate) is a harmless no-op when the screensaver is already off.
+(
+  while sleep 20; do
+    [[ $HAVE_CSS == 1 ]] && cinnamon-screensaver-command -d >/dev/null 2>&1
+    [[ -n "${DISPLAY:-}" ]] && xset s off -dpms >/dev/null 2>&1 || true
+  done
+) &
+WATCHDOG_PID=$!
+
+# 4. chrome kiosk
 mkdir -p "$PROFILE_DIR"
 pkill -KILL -f "user-data-dir=${PROFILE_DIR}" 2>/dev/null || true
 sleep 0.3

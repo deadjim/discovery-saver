@@ -420,17 +420,23 @@ def dmesg_lines(n=14):
         _dmesg_cache["at"] = now
     return _dmesg_cache["lines"]
 
-def tcp_conn_lines(n=14):
-    """Parse /proc/net/tcp for ESTABLISHED connections, return formatted lines."""
+def tcp_conn_lines(n=60):
+    """Parse /proc/net/tcp[6] into a dense, stably-sorted socket table.
+    Established connections first (most volatile → most flicker), then listeners,
+    then everything else. Each row: '<STATE> <addr>'. Sorted so unchanged rows
+    keep their slot, letting the UI flicker only genuinely-changed rows."""
     states = {"01":"EST","02":"SYN","03":"SYN","04":"FW1","05":"FW2","06":"TW","07":"CL","08":"CW","09":"LW","0A":"LSN","0B":"CLO"}
+    rank = {"EST":0, "LSN":1, "TW":2, "SYN":3}
     def hex_ip(h):
-        # /proc/net/tcp stores IP little-endian hex
         try:
-            b = bytes.fromhex(h)
-            return ".".join(str(x) for x in b[::-1])
-        except Exception: return "?"
+            if len(h) == 8:                       # IPv4, little-endian
+                b = bytes.fromhex(h)
+                return ".".join(str(x) for x in b[::-1])
+            return "::" + h[-4:].lower()          # IPv6 — show short tail
+        except Exception:
+            return "?"
     rows = []
-    for path in ("/proc/net/tcp",):
+    for path in ("/proc/net/tcp", "/proc/net/tcp6"):
         try:
             with open(path) as f:
                 for i, line in enumerate(f):
@@ -438,14 +444,22 @@ def tcp_conn_lines(n=14):
                     p = line.split()
                     if len(p) < 4: continue
                     local, remote, st = p[1], p[2], p[3]
-                    if st != "01": continue   # only EST
-                    lip, lport = local.split(":")
-                    rip, rport = remote.split(":")
-                    rows.append(f"{hex_ip(rip)}:{int(rport,16)} {states.get(st,'?')}")
-        except Exception: continue
-    rows = rows[:n]
-    if not rows: rows = ["(no connections)"]
-    return rows
+                    lbl = states.get(st, "?")
+                    lip, lport = local.rsplit(":", 1)
+                    rip, rport = remote.rsplit(":", 1)
+                    if lbl == "LSN":
+                        addr = f":{int(lport,16)}"
+                    else:
+                        addr = f"{hex_ip(rip)}:{int(rport,16)}"
+                    rows.append((rank.get(lbl, 5), addr, f"{lbl:3} {addr}"))
+        except Exception:
+            continue
+    # stable sort: by state rank, then address text
+    rows.sort(key=lambda r: (r[0], r[1]))
+    out = [r[2] for r in rows[:n]]
+    if not out:
+        out = ["(no sockets)"]
+    return out
 
 def urandom_hex_lines(n=14, w=18):
     """Pseudo-random hex stream for matrix-rain aesthetic."""

@@ -1,0 +1,76 @@
+import ScreenSaver
+import WebKit
+
+// macOS screensaver: a ScreenSaverView that hosts a WKWebView rendering the
+// bundled hal.html, and pushes a native stats snapshot into the page once a
+// second via window.HALsetData. NSPrincipalClass in Info.plist points here.
+@objc(DiscoverySaverView)
+final class DiscoverySaverView: ScreenSaverView {
+
+    private var webView: WKWebView!
+    private let stats = Stats()
+    private var ready = false
+
+    override init?(frame: NSRect, isPreview: Bool) {
+        super.init(frame: frame, isPreview: isPreview)
+        setup()
+    }
+    required init?(coder: NSCoder) {
+        super.init(coder: coder)
+        setup()
+    }
+
+    private func setup() {
+        animationTimeInterval = 1.0
+        wantsLayer = true
+        layer?.backgroundColor = NSColor.black.cgColor
+
+        let cfg = WKWebViewConfiguration()
+        cfg.suppressesIncrementalRendering = false
+        webView = WKWebView(frame: bounds, configuration: cfg)
+        webView.autoresizingMask = [.width, .height]
+        webView.navigationDelegate = navDelegate
+        if #available(macOS 12.0, *) { webView.underPageBackgroundColor = .black }
+        addSubview(webView)
+
+        if let url = Bundle(for: type(of: self)).url(forResource: "hal", withExtension: "html") {
+            webView.loadFileURL(url, allowingReadAccessTo: url.deletingLastPathComponent())
+        }
+    }
+
+    // mark ready once the page finishes loading, then push immediately
+    private lazy var navDelegate = NavDelegate { [weak self] in
+        self?.ready = true
+        self?.push()
+    }
+
+    override func startAnimation() {
+        super.startAnimation()
+        // animateOneFrame fires at animationTimeInterval (1s) — drive pushes there
+    }
+
+    override func animateOneFrame() {
+        super.animateOneFrame()
+        push()
+    }
+
+    override func stopAnimation() {
+        super.stopAnimation()
+    }
+
+    private func push() {
+        guard ready, let json = stats.snapshotJSON() else { return }
+        // valid JSON is a valid JS object literal → call HALsetData with it directly
+        webView.evaluateJavaScript("window.HALsetData(\(json))", completionHandler: nil)
+    }
+
+    override var hasConfigureSheet: Bool { false }
+    override var configureSheet: NSWindow? { nil }
+}
+
+// Small navigation delegate that fires a callback on first successful load.
+private final class NavDelegate: NSObject, WKNavigationDelegate {
+    private let onReady: () -> Void
+    init(_ onReady: @escaping () -> Void) { self.onReady = onReady }
+    func webView(_ webView: WKWebView, didFinish navigation: WKNavigation!) { onReady() }
+}

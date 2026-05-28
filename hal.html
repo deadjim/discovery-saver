@@ -1,0 +1,427 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+<meta name="theme-color" content="#000000">
+<meta name="apple-mobile-web-app-capable" content="yes">
+<meta name="apple-mobile-web-app-status-bar-style" content="black">
+<meta name="apple-mobile-web-app-title" content="HAL 9000">
+<title>HAL 9000 — DISPLAY</title>
+<link rel="preconnect" href="https://fonts.googleapis.com">
+<link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+<link href="https://fonts.googleapis.com/css2?family=Michroma&family=Orbitron:wght@500;700;900&display=swap" rel="stylesheet">
+<style>
+  *,*::before,*::after { box-sizing: border-box; margin: 0; padding: 0; }
+  html, body {
+    width: 100%; height: 100%;
+    background: #000;
+    color: #fff;
+    font-family: 'Michroma', 'Eurostile', 'Tahoma', sans-serif;
+    overflow: hidden;
+    cursor: none;
+    -webkit-font-smoothing: antialiased;
+    text-transform: uppercase;
+  }
+  #stage { width: 100vw; height: 100vh; position: relative; }
+
+  /* labels: real bold via Orbitron (Michroma has no bold weight) */
+  .label {
+    font-family: 'Orbitron', 'Michroma', sans-serif;
+    font-weight: 800;
+    letter-spacing: 0.10em;
+    line-height: 1;
+  }
+  .tag {
+    font-family: 'Orbitron', 'Michroma', sans-serif;
+    font-weight: 700;
+    letter-spacing: 0.18em;
+    opacity: 0.7;
+  }
+
+  /* ── grid scene ───────────────────────────────────────────── */
+  .grid {
+    width: 100%; height: 100%;
+    display: grid;
+    grid-template-columns: repeat(4, 1fr);
+    grid-template-rows: repeat(3, 1fr);
+    gap: 5px; padding: 5px; background: #000;
+  }
+  .panel {
+    position: relative; background: var(--c); color: #fff;
+    display: flex; flex-direction: column; overflow: hidden;
+    padding: 12px 14px 10px 14px; min-height: 0;
+    container-type: size;
+    box-shadow: inset 0 0 0 1px rgba(255,255,255,0.10);
+  }
+  .panel.dark { color: #0a0a0a; box-shadow: inset 0 0 0 1px rgba(0,0,0,0.18); }
+  .panel .head { display: flex; justify-content: space-between; align-items: baseline; flex: 0 0 auto; }
+  .panel .head .label { font-size: clamp(13px, 8cqw, 30px); }
+  .panel .head .tag   { font-size: clamp(8px, 3.2cqw, 12px); }
+  .panel .body { flex: 1 1 auto; min-height: 0; display: flex; flex-direction: column; justify-content: center; padding: 4px 0; }
+  .panel .foot {
+    flex: 0 0 auto; font-size: clamp(8px, 3.4cqw, 12px); letter-spacing: 0.12em; opacity: 0.8;
+    display: flex; justify-content: space-between; gap: 8px; white-space: nowrap; overflow: hidden;
+    font-family: 'Orbitron', 'Michroma', sans-serif; font-weight: 500;
+  }
+  .panel svg { width: 100%; height: 100%; display: block; }
+  .panel svg { stroke: #fff; fill: #fff; }
+  .panel.dark svg { stroke: #0a0a0a; fill: #0a0a0a; }
+
+  /* big values — JS fits them to width, so no clamp here */
+  .big { line-height: 0.92; letter-spacing: 0.01em; white-space: nowrap; width: 100%; overflow: hidden; }
+  .mid { line-height: 1.04; white-space: nowrap; width: 100%; overflow: hidden; }
+
+  .list { font-size: clamp(10px, 5.4cqw, 18px); line-height: 1.45; letter-spacing: 0.02em; }
+  .list .row { display: flex; justify-content: space-between; gap: 10px; }
+  .list .row .k { opacity: 0.82; overflow: hidden; text-overflow: ellipsis; }
+
+  .blink { animation: blink 1.7s steps(2, end) infinite; }
+  @keyframes blink { 50% { opacity: 0; } }
+
+  /* ── quad scene ───────────────────────────────────────────── */
+  .quad { width:100%; height:100%; display:grid; grid-template-columns:1fr 1fr; grid-template-rows:1fr 1fr; gap:6px; padding:6px; background:#000; }
+
+  /* ── conn scene ───────────────────────────────────────────── */
+  .conn { width:100%; height:100%; background:#0a1422; color:#cfe6ff; display:flex; flex-direction:column; padding:18px 22px 14px; }
+  .conn .head { display:flex; justify-content:space-between; align-items:baseline; border-bottom:1px solid rgba(120,200,255,0.4); padding-bottom:8px; }
+  .conn .head .label { font-size:clamp(16px,2.2vw,30px); color:#eaf4ff; }
+  .conn .head .tag { font-size:clamp(9px,1.1vw,14px); color:#9fd0ff; }
+  .conn .cols { flex:1 1 auto; min-height:0; display:grid; gap:0 26px; padding-top:12px; align-content:start; font-family:'Michroma',monospace; }
+  .conn .cols > div { align-self:start; }
+  .conn .cell { font-size:clamp(8px,0.92vw,13px); line-height:1.62; letter-spacing:0.02em; white-space:nowrap; overflow:hidden; color:#bfe0ff; }
+  .conn .cell .st { display:inline-block; width:3.4em; color:#5fd0a0; }
+  .conn .cell.lsn .st { color:#ffb24d; }
+  .conn .cell.tw  .st { color:#7fa8d8; opacity:0.8; }
+  .conn .foot { flex:0 0 auto; padding-top:10px; border-top:1px solid rgba(120,200,255,0.3); font-family:'Orbitron',sans-serif; font-weight:500; font-size:clamp(9px,1vw,13px); color:#9fd0ff; letter-spacing:0.14em; display:flex; gap:24px; }
+
+  /* ── orbit scene ──────────────────────────────────────────── */
+  .orbit { width:100%; height:100%; position:relative; background:#070b16; }
+  .orbit canvas { display:block; width:100%; height:100%; }
+  .orbit .ovl { position:absolute; pointer-events:none; }
+  .orbit .ovl.tl { top:22px; left:26px; }
+  .orbit .ovl.tr { top:22px; right:26px; text-align:right; }
+  .orbit .ovl.bl { bottom:20px; left:26px; }
+  .orbit .ovl.br { bottom:20px; right:26px; text-align:right; }
+  .orbit .ovl .label { font-size:clamp(13px,1.6vw,24px); color:#dff0ff; }
+  .orbit .ovl .ln { font-family:'Orbitron',sans-serif; font-weight:500; font-size:clamp(9px,1vw,14px); color:#7fc8ff; letter-spacing:0.14em; margin-top:6px; }
+  .orbit .ovl .ln b { color:#eaf6ff; font-weight:700; }
+
+  /* ── flicker: data only, on change (labels never get .flick) ── */
+  @keyframes dataflick { 0%{opacity:1} 12%{opacity:.12} 26%{opacity:.85} 44%{opacity:.2} 60%{opacity:.95} 78%{opacity:.35} 100%{opacity:1} }
+  .flick { animation: dataflick .26s linear 1; }
+
+  /* ── scene-change flicker (whole stage, brief CRT blip) ─────── */
+  @keyframes sceneflick { 0%{opacity:1;filter:brightness(1)} 8%{opacity:.05} 16%{opacity:.9;filter:brightness(2.2)} 30%{opacity:.15} 50%{opacity:1;filter:brightness(1)} }
+  .sceneflick { animation: sceneflick .34s linear 1; }
+
+  /* phone portrait — grid reflows to 2 cols */
+  @media (orientation: portrait) and (max-width: 900px) {
+    html, body { overflow-y: auto; cursor: default; }
+    .grid { height:auto; min-height:100vh; grid-template-columns:repeat(2,1fr); grid-template-rows:repeat(6, minmax(160px,30vw)); }
+    .quad { height:100vh; }
+  }
+</style>
+</head>
+<body>
+<div id="stage"></div>
+
+<script>
+"use strict";
+
+// ── palette — Discovery-cockpit field colors ────────────────────────────
+const COL = {
+  red:"#d23a2a", orange:"#dd7526", gold:"#d7a81d", green:"#2f9b52",
+  blue:"#245fb8", magenta:"#ad3a86", light:"#d8d6ca",
+};
+
+let DATA = null;
+let lastPush = 0;            // ms of last native-host data push (0 = none yet)
+const hist = { net: [], con: [] };
+const HIST_LEN = 60;
+
+// apply a fresh data object: update rolling history + repaint active scene
+function ingest(d){
+  if(!d) return;
+  DATA = d; const s = DATA.stats||{};
+  hist.net.push((s["net.dn"]?.value??0)+(s["net.up"]?.value??0)); if(hist.net.length>HIST_LEN) hist.net.shift();
+  hist.con.push(+(s["tcp.est"]?.raw||0)); if(hist.con.length>HIST_LEN) hist.con.shift();
+  if (SCENES[curIdx]) { try { SCENES[curIdx].render(); } catch(e){} }
+}
+
+// ── data input: native push OR self-fetch ───────────────────────────────
+// Native screensaver hosts (Windows WebView2 / macOS WKWebView) push stats in
+// by calling window.HALsetData(json); the Linux kiosk + LAN/web mode fetch
+// data.json themselves. A recent push suppresses fetching (push wins).
+window.HALsetData = function(d){
+  try { ingest(typeof d === "string" ? JSON.parse(d) : d); lastPush = Date.now(); } catch(e){}
+};
+if (window.chrome && window.chrome.webview) {        // WebView2 (Windows) bridge
+  window.chrome.webview.addEventListener("message", ev => window.HALsetData(ev.data));
+}
+// macOS WKWebView: host calls evaluateJavaScript("window.HALsetData(...)") directly.
+
+// ── helpers ──────────────────────────────────────────────────────────────
+function svgEl(t,a={}){const e=document.createElementNS("http://www.w3.org/2000/svg",t);for(const k in a)e.setAttribute(k,a[k]);return e;}
+function el(t,c,x){const e=document.createElement(t);if(c)e.className=c;if(x!=null)e.textContent=x;return e;}
+function qp(k){return new URLSearchParams(location.search).get(k);}
+
+// set text + flicker ONLY when the value changed (labels never call this)
+function setText(node, val){
+  val = String(val);
+  if (node._last === val) return;
+  node._last = val;
+  node.textContent = val;
+  node.classList.remove("flick"); void node.offsetWidth; node.classList.add("flick");
+}
+// shrink a single-line value until it fits its container's width & height
+function fitText(node, frac){
+  const box = node.parentElement; if(!box) return;
+  let size = Math.max(12, box.clientHeight * (frac || 0.34));
+  node.style.fontSize = size + "px";
+  let guard = 60;
+  while ((node.scrollWidth > node.clientWidth || node.scrollHeight > box.clientHeight) && size > 9 && guard-- > 0){
+    size *= 0.92; node.style.fontSize = size + "px";
+  }
+}
+
+async function poll(){
+  if (Date.now() - lastPush < 4000) return;        // native host is driving → skip fetch
+  try { const r = await fetch("data.json?ts="+Date.now(),{cache:"no-store"}); if(r.ok) ingest(await r.json()); } catch(e){}
+}
+
+// ═══════════════════════════════════════════════════════════════════════
+//  GRID SCENE — 12 color-field panels
+// ═══════════════════════════════════════════════════════════════════════
+const GRID_PANELS = [
+  { id:"cpu",  label:"CPU",      tag:"GPC-01", col:COL.orange,  build:gPlacard, render:gCPU },
+  { id:"mem",  label:"MEM",      tag:"COR",    col:COL.blue,    build:gMem,     render:gMEM },
+  { id:"net",  label:"NET",      tag:"COM",    col:COL.magenta, build:gLine,    render:gNET },
+  { id:"tmp",  label:"TMP",      tag:"THM", dark:true, col:COL.gold, build:gList, render:gTMP },
+  { id:"load", label:"LOAD",     tag:"GPC-03", col:COL.green,   build:gBars,    render:gLOAD },
+  { id:"dsk",  label:"DSK",      tag:"I/O",    col:COL.blue,    build:gDisk,    render:gDSK },
+  { id:"proc", label:"PROC",     tag:"TOP",    col:COL.orange,  build:gList,    render:gPROC },
+  { id:"con",  label:"CON",      tag:"NET-1",  col:COL.green,   build:gSpark,   render:gCON },
+  { id:"cld5", label:"CLD 5H",   tag:"QUOTA",  col:COL.red,     build:gPlacard, render:p=>gCLD(p,"claude.session_pct") },
+  { id:"cldo", label:"CLD 7D O", tag:"OPUS",   col:COL.red,     build:gPlacard, render:p=>gCLD(p,"claude.opus_week_pct") },
+  { id:"clds", label:"CLD 7D S", tag:"SONNET", col:COL.red,     build:gPlacard, render:p=>gCLD(p,"claude.sonnet_week_pct") },
+  { id:"upt",  label:"UPT",      tag:"MET", dark:true, col:COL.light, build:gClock, render:gUPT },
+];
+function panelShell(p){
+  const panel = el("div","panel"+(p.dark?" dark":"")); panel.style.setProperty("--c",p.col);
+  const head = el("div","head"); head.append(el("span","label",p.label), el("span","tag",p.tag));
+  const body = el("div","body"); const foot = el("div","foot");
+  foot.append(el("span","foot-l","—"), el("span","blink","■"));
+  panel.append(head,body,foot); p.body=body; p.foot=foot.firstChild; p.build(p);
+  return panel;
+}
+function gPlacard(p){ const big=el("div","big","—"); const tick=svgEl("svg",{viewBox:"0 0 100 14",preserveAspectRatio:"none",style:"height:14px;flex:0 0 auto;margin-top:8px;"}); p.body.append(big); p.body.append(tick); p._big=big; p._tick=tick; }
+function gMem(p){ const big=el("div","mid","—"); const bar=el("div"); bar.style.cssText="position:relative;height:18px;margin-top:10px;box-shadow:inset 0 0 0 2px #fff;"; const fill=el("div"); fill.style.cssText="position:absolute;left:0;top:0;bottom:0;width:0;background:#fff;"; bar.append(fill); p.body.append(big,bar); p._big=big; p._fill=fill; }
+function gLine(p){ const svg=svgEl("svg",{viewBox:"0 0 200 100",preserveAspectRatio:"none"}); const path=svgEl("path",{fill:"none","stroke-width":1.6}); svg.append(path); p.body.append(svg); p._path=path; }
+function gBars(p){ const wrap=el("div"); wrap.style.cssText="display:flex;flex-direction:column;gap:clamp(6px,4cqh,16px);"; ["1m","5m","15m"].forEach(k=>{ const row=el("div"); row.style.cssText="display:flex;align-items:center;gap:8px;"; const lbl=el("span",null,k); lbl.style.cssText="font-size:clamp(9px,4.4cqw,15px);min-width:34px;opacity:0.85;"; const bar=el("div"); bar.style.cssText="position:relative;height:clamp(10px,5cqh,18px);flex:1 1 auto;box-shadow:inset 0 0 0 2px #fff;"; const fill=el("div"); fill.style.cssText="position:absolute;left:0;top:0;bottom:0;width:0;background:#fff;"; bar.append(fill); const val=el("span",null,"—"); val.style.cssText="font-size:clamp(10px,5cqw,17px);min-width:54px;text-align:right;"; row.append(lbl,bar,val); wrap.append(row); p["_b_"+k]={fill,val}; }); p.body.append(wrap); }
+function gDisk(p){ const wrap=el("div"); wrap.style.cssText="display:flex;flex-direction:column;gap:clamp(8px,5cqh,20px);"; ["R","W"].forEach(k=>{ const row=el("div"); row.style.cssText="display:flex;align-items:baseline;justify-content:space-between;gap:10px;"; const lbl=el("span",null,k); lbl.style.cssText="font-size:clamp(14px,9cqw,30px);opacity:0.8;font-family:'Orbitron';font-weight:700;"; const val=el("div","mid","—"); val.style.flex="1 1 auto"; val.style.textAlign="right"; row.append(lbl,val); wrap.append(row); p["_d_"+k]=val; }); p.body.append(wrap); }
+function gList(p){ const list=el("div","list","—"); p.body.append(list); p._list=list; }
+function gSpark(p){ const wrap=el("div"); wrap.style.cssText="display:flex;flex-direction:column;height:100%;justify-content:space-between;"; const big=el("div","big"); big.style.textAlign="center"; big.textContent="—"; const svg=svgEl("svg",{viewBox:"0 0 200 36",preserveAspectRatio:"none",style:"height:clamp(22px,18cqh,52px);flex:0 0 auto;"}); const path=svgEl("path",{fill:"none","stroke-width":1.6}); svg.append(path); wrap.append(big,svg); p.body.append(wrap); p._big=big; p._path=path; }
+function gClock(p){ const big=el("div","mid"); big.style.textAlign="center"; big.textContent="—"; const sub=el("div",null,"Mission Elapsed"); sub.style.cssText="text-align:center;font-size:clamp(8px,3.6cqw,13px);opacity:0.7;margin-top:8px;font-family:'Orbitron';font-weight:500;"; p.body.append(big,sub); p._big=big; }
+
+function gCPU(p){ const s=DATA?.stats||{}; setText(p._big, s["cpu.total"]?.raw||"—"); fitText(p._big,0.40);
+  const cores=Object.keys(s).filter(k=>/^cpu\.\d+$/.test(k)).sort((a,b)=>+a.split(".")[1]-+b.split(".")[1]);
+  while(p._tick.firstChild)p._tick.removeChild(p._tick.firstChild); const n=cores.length; if(!n)return;
+  const gap=1.5,w=(100-gap*(n-1))/n;
+  cores.forEach((k,i)=>{const v=s[k].value,x=i*(w+gap); p._tick.append(svgEl("rect",{x,y:14-(v*13)-1,width:w,height:Math.max(1,v*13),fill:"currentColor"})); p._tick.append(svgEl("rect",{x,y:0,width:w,height:14,fill:"none",stroke:"currentColor","stroke-width":0.4,opacity:0.4}));});
+  p.foot.textContent=`${n} CORES`;
+}
+function gMEM(p){ const m=DATA?.stats?.["mem.used"]; if(!m)return; setText(p._big,m.raw); fitText(p._big,0.30); p._fill.style.width=Math.round(m.value*100)+"%"; p.foot.textContent=(m.sub||"").toUpperCase(); }
+function gNET(p){ if(!hist.net.length)return; const w=200,h=100,max=Math.max(0.05,...hist.net); p._path.setAttribute("d",hist.net.map((v,i)=>{const x=(i/(HIST_LEN-1))*w,y=h-(v/max)*h*0.9-4;return(i?"L":"M")+x.toFixed(1)+" "+y.toFixed(1);}).join(" ")); p.foot.textContent=`RX ${DATA?.stats?.["net.dn"]?.raw||"—"}  TX ${DATA?.stats?.["net.up"]?.raw||"—"}`; }
+function gTMP(p){ const s=DATA?.stats||{}; const t=Object.entries(s).filter(([k])=>k.startsWith("temp.")).map(([,v])=>v).sort((a,b)=>parseFloat(b.sub)-parseFloat(a.sub)).slice(0,5); if(!t.length){p._list.textContent="NO SENSORS";return;} p._list.innerHTML=""; for(const x of t){const row=el("div","row"); const v=el("span",null,x.raw); row.append(el("span","k",x.label.slice(0,12)),v); p._list.append(row); setText(v,x.raw);} p.foot.textContent=`${t.length} SENSORS`; }
+function gLOAD(p){ const s=DATA?.stats||{}; for(const k of ["1m","5m","15m"]){const v=s["load."+k],slot=p["_b_"+k]; if(!v||!slot)continue; slot.fill.style.width=Math.round(v.value*100)+"%"; setText(slot.val,v.raw);} p.foot.textContent=(s["procs.running"]?.sub||"—").toUpperCase(); }
+function gDSK(p){ const r=DATA?.stats?.["disk.r"],w=DATA?.stats?.["disk.w"]; if(r){setText(p._d_R,r.raw); fitText(p._d_R,0.22);} if(w){setText(p._d_W,w.raw); fitText(p._d_W,0.22);} p.foot.textContent="BLK I/O"; }
+function gPROC(p){ const pr=(DATA?.procs||[]).slice(0,6); if(!pr.length){p._list.textContent="—";return;} p._list.innerHTML=""; for(const x of pr){const row=el("div","row"); const v=el("span",null,`${(x.cpu*100).toFixed(1)}%`); row.append(el("span","k",x.label.slice(0,12)),v); p._list.append(row); setText(v,`${(x.cpu*100).toFixed(1)}%`);} p.foot.textContent=`TOP ${pr.length}`; }
+function gCON(p){ const c=+(DATA?.stats?.["tcp.est"]?.raw||0); setText(p._big,String(c).padStart(3,"0")); fitText(p._big,0.42); if(hist.con.length){const w=200,h=36,max=Math.max(1,...hist.con); p._path.setAttribute("d",hist.con.map((v,i)=>{const x=(i/(HIST_LEN-1))*w,y=h-(v/max)*h*0.9-2;return(i?"L":"M")+x.toFixed(1)+" "+y.toFixed(1);}).join(" "));} p.foot.textContent=`EST · ${DATA?.stats?.["tcp.total"]?.raw||"—"} TOT`; }
+function gCLD(p,key){ const s=DATA?.stats?.[key]; if(!s){setText(p._big,"—");p.foot.textContent="—";return;} const pct=Math.round(s.value*100); setText(p._big,String(pct).padStart(2,"0")+"%"); fitText(p._big,0.40); while(p._tick.firstChild)p._tick.removeChild(p._tick.firstChild); p._tick.append(svgEl("rect",{x:0,y:4,width:100,height:6,fill:"none",stroke:"currentColor","stroke-width":0.6,opacity:0.5})); p._tick.append(svgEl("rect",{x:0,y:4,width:Math.max(0,pct),height:6,fill:"currentColor"})); const m=/reset in ([^·]+?)(?:\s*·\s*(\w+))?$/i.exec(s.sub||""); p.foot.textContent=m?"RESET "+m[1].trim().toUpperCase():(s.sub||"").toUpperCase(); }
+function gUPT(p){ const s=DATA?.stats?.uptime; if(!s)return; let secs=s.seconds; if(typeof secs==="number")secs+=(Date.now()/1000)-(DATA.ts||Date.now()/1000); let txt; if(typeof secs==="number"){const d=Math.floor(secs/86400),h=Math.floor((secs%86400)/3600),m=Math.floor((secs%3600)/60),ss=Math.floor(secs%60); txt=String(d).padStart(3,"0")+" "+String(h).padStart(2,"0")+":"+String(m).padStart(2,"0")+":"+String(ss).padStart(2,"0");} else txt=(s.sub||s.raw||"—").toUpperCase(); p._big.textContent=txt; fitText(p._big,0.24); p.foot.textContent="GPC TICK"; }
+
+const gridScene = {
+  id:"grid",
+  mount(stage){ const g=el("div","grid"); GRID_PANELS.forEach(p=>g.append(panelShell(p))); stage.append(g); },
+  render(){ for(const p of GRID_PANELS){ try{p.render(p);}catch(e){} } },
+};
+
+// ═══════════════════════════════════════════════════════════════════════
+//  QUAD SCENE — 4 big stats (rotating selection)
+// ═══════════════════════════════════════════════════════════════════════
+const QUAD_POOL = [
+  { label:"CPU",     tag:"GPC-01", col:COL.orange,  get:s=>[s["cpu.total"]?.raw, (s["cpu.total"]?.sub||"").toUpperCase()] },
+  { label:"MEM",     tag:"COR",    col:COL.blue,    get:s=>[s["mem.used"]?.raw, (s["mem.used"]?.sub||"").toUpperCase()] },
+  { label:"CLD 5H",  tag:"QUOTA",  col:COL.red,     get:s=>[pctOf(s["claude.session_pct"]), resetOf(s["claude.session_pct"])] },
+  { label:"CLD 7D O",tag:"OPUS",   col:COL.red,     get:s=>[pctOf(s["claude.opus_week_pct"]), "7D OPUS"] },
+  { label:"CLD 7D S",tag:"SONNET", col:COL.red,     get:s=>[pctOf(s["claude.sonnet_week_pct"]), "7D SONNET"] },
+  { label:"LOAD",    tag:"GPC-03", col:COL.green,   get:s=>[s["load.1m"]?.raw, (s["procs.running"]?.sub||"").toUpperCase()] },
+  { label:"NET",     tag:"COM",    col:COL.magenta, get:s=>[s["net.dn"]?.raw, "RX · TX "+(s["net.up"]?.raw||"")] },
+  { label:"CON",     tag:"NET-1",  col:COL.green,   get:s=>[String(+(s["tcp.est"]?.raw||0)).padStart(3,"0"), (s["tcp.total"]?.raw||"")+" TOTAL"] },
+  { label:"DSK",     tag:"I/O",    col:COL.blue,    get:s=>[s["disk.w"]?.raw, "WRITE · "+(s["disk.r"]?.raw||"")+" READ"] },
+];
+function pctOf(x){ return x? String(Math.round(x.value*100)).padStart(2,"0")+"%":"—"; }
+function resetOf(x){ const m=/reset in ([^·]+)/i.exec(x?.sub||""); return m?"RESET "+m[1].trim().toUpperCase():"5H SESSION"; }
+let quadOffset = 0;
+const quadScene = {
+  id:"quad",
+  mount(stage){
+    const q=el("div","quad"); this.cells=[];
+    const pick=[]; for(let i=0;i<4;i++) pick.push(QUAD_POOL[(quadOffset+i)%QUAD_POOL.length]);
+    quadOffset=(quadOffset+4)%QUAD_POOL.length;
+    for(const def of pick){
+      const dark = def.col===COL.gold||def.col===COL.light;
+      const panel=el("div","panel"+(dark?" dark":"")); panel.style.setProperty("--c",def.col);
+      const head=el("div","head"); head.append(el("span","label",def.label), el("span","tag",def.tag));
+      const body=el("div","body"); const big=el("div","big","—");
+      const sub=el("div"); sub.style.cssText="font-family:'Orbitron';font-weight:500;font-size:clamp(10px,2.2cqw,18px);opacity:0.8;margin-top:10px;white-space:nowrap;overflow:hidden;letter-spacing:0.1em;";
+      body.append(big,sub); const foot=el("div","foot"); foot.append(el("span",null,""),el("span","blink","■"));
+      panel.append(head,body,foot); q.append(panel);
+      this.cells.push({def,big,sub});
+    }
+    stage.append(q);
+  },
+  render(){ const s=DATA?.stats||{}; if(!this.cells)return;
+    for(const c of this.cells){ const [v,sub]=c.def.get(s); setText(c.big, v||"—"); fitText(c.big,0.46); if(c.sub._last!==sub){c.sub._last=sub;c.sub.textContent=sub||"";} }
+  },
+};
+
+// ═══════════════════════════════════════════════════════════════════════
+//  CONN SCENE — dense multi-column socket table, flicker on change
+// ═══════════════════════════════════════════════════════════════════════
+const connScene = {
+  id:"conn",
+  mount(stage){
+    const root=el("div","conn");
+    const head=el("div","head"); head.append(el("span","label","NET · LINK"), el("span","tag","COM // SOCKET TABLE"));
+    const cols=el("div","cols"); const foot=el("div","foot");
+    foot.append(el("span","f-est","—"),el("span","f-lsn","—"),el("span","f-tw","—"),el("span","f-tot","—"));
+    root.append(head,cols,foot); stage.append(root);
+    this.cols=cols; this.foot=foot; this.cells=[]; this.ncol=0;
+  },
+  render(){
+    const lines=(DATA?.streams?.conn)||[]; const s=DATA?.stats||{};
+    // choose column count from width; rows per col fill the height
+    const w=this.cols.clientWidth||window.innerWidth;
+    const ncol=Math.max(2,Math.min(4,Math.round(w/360)));
+    const perCol=Math.ceil(lines.length/ncol)||1;
+    if(ncol!==this.ncol){ this.cols.style.gridTemplateColumns=`repeat(${ncol},1fr)`; this.ncol=ncol; this.cells=[]; this.cols.innerHTML=""; }
+    // build column containers once
+    if(this.cells.length===0){
+      this.colEls=[]; for(let c=0;c<ncol;c++){ const ce=el("div"); this.cols.append(ce); this.colEls.push(ce); }
+    }
+    // ensure enough cell nodes
+    const want=lines.length;
+    while(this.cells.length<want){ const i=this.cells.length; const cell=el("div","cell"); this.colEls[Math.floor(i/perCol)%ncol].append(cell); this.cells.push(cell); }
+    // redistribute if perCol changed (cheap: re-append in order)
+    if(this._perCol!==perCol){ this._perCol=perCol; this.colEls.forEach(c=>c.innerHTML=""); this.cells.forEach((cell,i)=>this.colEls[Math.min(ncol-1,Math.floor(i/perCol))].append(cell)); }
+    // fill / flicker
+    for(let i=0;i<this.cells.length;i++){
+      const cell=this.cells[i];
+      if(i>=want){ if(cell._last!=="" ){cell._last="";cell.textContent="";cell.className="cell";} continue; }
+      const raw=lines[i]; const st=(raw.slice(0,3)).trim().toLowerCase();
+      if(cell._last===raw) continue;
+      cell._last=raw;
+      cell.className="cell"+(st==="lsn"?" lsn":st==="tw"?" tw":"");
+      cell.innerHTML=""; const stsp=el("span","st",raw.slice(0,3)); const addr=el("span",null,raw.slice(4));
+      cell.append(stsp,addr);
+      cell.classList.remove("flick"); void cell.offsetWidth; cell.classList.add("flick");
+    }
+    this.foot.children[0].textContent="EST "+(s["tcp.est"]?.raw||"0");
+    this.foot.children[1].textContent="LISTEN "+( (DATA?.streams?.conn||[]).filter(l=>l.startsWith("LSN")).length );
+    this.foot.children[2].textContent="TIMEWAIT "+(s["tcp.tw"]?.raw||"0");
+    this.foot.children[3].textContent="SOCKETS "+(s["tcp.total"]?.raw||"0");
+  },
+};
+
+// ═══════════════════════════════════════════════════════════════════════
+//  ORBIT SCENE — rotating dot-sphere + orbital rings (animated)
+// ═══════════════════════════════════════════════════════════════════════
+const orbitScene = {
+  id:"orbit",
+  mount(stage){
+    const root=el("div","orbit"); const cv=el("canvas"); root.append(cv);
+    const tl=el("div","ovl tl"); tl.append(el("div","label","NAV"), Object.assign(el("div","ln"),{}));
+    const tr=el("div","ovl tr"); const br=el("div","ovl br"); const bl=el("div","ovl bl");
+    tl.children[1].innerHTML="GUIDANCE SYS";
+    tr.innerHTML='<div class="ln" id="o-cpu">CPU <b>—</b></div><div class="ln" id="o-mem">MEM <b>—</b></div>';
+    bl.innerHTML='<div class="ln" id="o-load">LOAD <b>—</b></div>';
+    br.innerHTML='<div class="ln" id="o-con">LINK <b>—</b></div><div class="ln" id="o-upt"><b>—</b></div>';
+    root.append(tl,tr,bl,br); stage.append(root);
+    this.root=root; this.cv=cv; this.ctx=cv.getContext("2d");
+    // Fibonacci sphere points
+    const N=380; this.pts=[]; const ga=Math.PI*(3-Math.sqrt(5));
+    for(let i=0;i<N;i++){ const y=1-(i/(N-1))*2, r=Math.sqrt(1-y*y), th=ga*i; this.pts.push([Math.cos(th)*r,y,Math.sin(th)*r]); }
+    this.rings=[ {tilt:0.5,ph:0,sp:0.6,rad:0.78,col:"#7fc8ff"}, {tilt:-0.9,ph:2,sp:0.9,rad:0.92,col:"#ff9a5a"}, {tilt:1.3,ph:4,sp:0.4,rad:1.06,col:"#9fe0b0"} ];
+    this.rot=0; this.last=0; this.raf=0;
+    const loop=(t)=>{ this.raf=requestAnimationFrame(loop); if(t-this.last<33)return; this.last=t; this.draw(t/1000); };
+    this.raf=requestAnimationFrame(loop);
+  },
+  draw(t){
+    const cv=this.cv,ctx=this.ctx; const dpr=Math.min(2,window.devicePixelRatio||1);
+    const W=cv.clientWidth,H=cv.clientHeight; if(cv.width!==W*dpr||cv.height!==H*dpr){cv.width=W*dpr;cv.height=H*dpr;}
+    ctx.setTransform(dpr,0,0,dpr,0,0); ctx.clearRect(0,0,W,H);
+    const cx=W/2, cy=H/2, R=Math.min(W,H)*0.30;
+    const s=DATA?.stats||{}; const load=s["cpu.total"]?.value??0.1;
+    this.rot += 0.0025 + load*0.012;
+    const cosR=Math.cos(this.rot), sinR=Math.sin(this.rot), tilt=0.42, ct=Math.cos(tilt), st=Math.sin(tilt);
+    // sphere points
+    for(const p of this.pts){
+      let x=p[0]*cosR - p[2]*sinR, z=p[0]*sinR + p[2]*cosR, y=p[1];
+      const y2=y*ct - z*st, z2=y*st + z*ct;
+      const depth=(z2+1)/2;            // 0 back … 1 front
+      const px=cx+x*R, py=cy-y2*R;
+      const a=0.18+depth*0.72, sz=0.6+depth*1.7;
+      ctx.fillStyle=`rgba(150,210,255,${a.toFixed(3)})`;
+      ctx.fillRect(px-sz/2,py-sz/2,sz,sz);
+    }
+    // orbital rings + a body on each
+    for(const ring of this.rings){
+      ctx.strokeStyle=ring.col; ctx.globalAlpha=0.32; ctx.lineWidth=1; ctx.beginPath();
+      const rr=R*ring.rad, ry=rr*Math.abs(Math.cos(ring.tilt))*0.42+rr*0.12;
+      for(let a=0;a<=Math.PI*2+0.01;a+=0.12){ const ex=cx+Math.cos(a)*rr, ey=cy+Math.sin(a)*ry; a===0?ctx.moveTo(ex,ey):ctx.lineTo(ex,ey); }
+      ctx.stroke();
+      const ang=t*ring.sp+ring.ph; const bx=cx+Math.cos(ang)*rr, by=cy+Math.sin(ang)*ry;
+      ctx.globalAlpha=1; ctx.fillStyle=ring.col; ctx.beginPath(); ctx.arc(bx,by,2.6,0,Math.PI*2); ctx.fill();
+    }
+    ctx.globalAlpha=1;
+  },
+  render(){ const s=DATA?.stats||{}; const set=(id,v)=>{const n=this.root.querySelector(id+" b"); if(n&&n._last!==v){n._last=v;n.textContent=v;}};
+    set("#o-cpu", s["cpu.total"]?.raw||"—"); set("#o-mem", s["mem.used"]?.raw||"—");
+    set("#o-load", s["load.1m"]?.raw||"—"); set("#o-con", (s["tcp.est"]?.raw||"0")+" EST");
+    const up=DATA?.stats?.uptime; set("#o-upt", up?(up.sub||"").toUpperCase():"—");
+  },
+  unmount(){ if(this.raf) cancelAnimationFrame(this.raf); this.raf=0; },
+};
+
+// ═══════════════════════════════════════════════════════════════════════
+//  SCENE CYCLER
+// ═══════════════════════════════════════════════════════════════════════
+const SCENES = [gridScene, quadScene, orbitScene, connScene];
+const stage = document.getElementById("stage");
+let curIdx = 0, cycleTimer = 0;
+
+function showScene(i, flick){
+  const prev=SCENES[curIdx]; if(prev&&prev.unmount) try{prev.unmount();}catch(e){}
+  stage.innerHTML=""; curIdx=((i%SCENES.length)+SCENES.length)%SCENES.length;
+  SCENES[curIdx].mount(stage);
+  if(flick!==false){ stage.classList.remove("sceneflick"); void stage.offsetWidth; stage.classList.add("sceneflick"); }
+  try{ SCENES[curIdx].render(); }catch(e){}
+}
+function scheduleNext(){
+  clearTimeout(cycleTimer);
+  const ms=(20+Math.random()*100)*1000;     // 20–120 s
+  cycleTimer=setTimeout(()=>{ showScene(curIdx+1); scheduleNext(); }, ms);
+}
+
+// ?scene=grid|quad|orbit|conn (or index) locks one scene (no cycling)
+const lock=qp("scene"); let startIdx=0, doCycle=true;
+if(lock!=null){ doCycle=false; const byId=SCENES.findIndex(s=>s.id===lock.toLowerCase()); startIdx=byId>=0?byId:(parseInt(lock,10)||0); }
+
+showScene(startIdx, false);
+if(doCycle) scheduleNext();
+poll(); setInterval(poll, 1000);
+</script>
+</body>
+</html>

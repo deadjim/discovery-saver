@@ -1,0 +1,3 @@
+# hal.html is copied here from the repo root by the SyncWebUI build target.
+# This folder is bundled next to the .scr and served to WebView2 under
+# https://discovery.invalid/ . Do not edit hal.html here — edit ../../../hal.html.
