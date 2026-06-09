@@ -16,11 +16,12 @@ CHROME_LIMITS=(
   --disable-gpu-process-crash-limit
 )
 
-FEEDER_PID=""; SERVER_PID=""; WATCHDOG_PID=""
+FEEDER_PID=""; SERVER_PID=""; WATCHDOG_PID=""; COOLDOWN_PID=""
 cleanup() {
   trap - EXIT INT TERM
   pkill -KILL -f "user-data-dir=${PROFILE_DIR}" 2>/dev/null || true
-  for pid in $FEEDER_PID $SERVER_PID $WATCHDOG_PID; do kill "$pid" 2>/dev/null || true; done
+  for pid in $FEEDER_PID $SERVER_PID $WATCHDOG_PID $COOLDOWN_PID; do kill "$pid" 2>/dev/null || true; done
+  rm -f /tmp/discovery-cooldown.state 2>/dev/null || true
   # belt-and-suspenders: match by pattern in case PIDs were reparented
   pkill -f "http.server ${PORT}" 2>/dev/null || true
   pkill -f "${HERE}/feeder.py" 2>/dev/null || true
@@ -73,11 +74,28 @@ fi
 #  `-d` (--deactivate) is a harmless no-op when the screensaver is already off.
 (
   while sleep 20; do
+    # During a cooldown OFF window (see cooldown.sh) the panel is intentionally
+    # powered down to cool the TCON — don't fight it by re-asserting no-blank.
+    [[ "$(cat /tmp/discovery-cooldown.state 2>/dev/null)" == cool ]] && continue
     [[ $HAVE_CSS == 1 ]] && cinnamon-screensaver-command -d >/dev/null 2>&1
     [[ -n "${DISPLAY:-}" ]] && xset s off -dpms >/dev/null 2>&1 || true
   done
 ) &
 WATCHDOG_PID=$!
+
+# Optional: thermal panel-cooling for the overheating TCON (off by default).
+#   DISCOVERY_COOLDOWN=1       → cycle mode (COOLDOWN_RUN_MIN / COOLDOWN_COOL_MIN)
+#   DISCOVERY_COOLDOWN=glitch  → randomized short on/off (GLITCH_* ranges)
+case "${DISCOVERY_COOLDOWN:-0}" in
+  glitch)
+    echo "[discovery] thermal cooldown: glitch mode (randomized short on/off)"
+    "${HERE}/cooldown.sh" glitch >/tmp/discovery-cooldown.log 2>&1 &
+    COOLDOWN_PID=$! ;;
+  1)
+    echo "[discovery] thermal cooldown: cycle ${COOLDOWN_RUN_MIN:-10}m on / ${COOLDOWN_COOL_MIN:-2}m off"
+    "${HERE}/cooldown.sh" >/tmp/discovery-cooldown.log 2>&1 &
+    COOLDOWN_PID=$! ;;
+esac
 
 # 4. chrome kiosk
 mkdir -p "$PROFILE_DIR"
