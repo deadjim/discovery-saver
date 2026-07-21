@@ -16,11 +16,11 @@ CHROME_LIMITS=(
   --disable-gpu-process-crash-limit
 )
 
-FEEDER_PID=""; SERVER_PID=""; WATCHDOG_PID=""; COOLDOWN_PID=""
+FEEDER_PID=""; SERVER_PID=""; WATCHDOG_PID=""; COOLDOWN_PID=""; QUITWATCH_PID=""
 cleanup() {
   trap - EXIT INT TERM
   pkill -KILL -f "user-data-dir=${PROFILE_DIR}" 2>/dev/null || true
-  for pid in $FEEDER_PID $SERVER_PID $WATCHDOG_PID $COOLDOWN_PID; do kill "$pid" 2>/dev/null || true; done
+  for pid in $FEEDER_PID $SERVER_PID $WATCHDOG_PID $COOLDOWN_PID $QUITWATCH_PID; do kill "$pid" 2>/dev/null || true; done
   rm -f /tmp/discovery-cooldown.state 2>/dev/null || true
   # belt-and-suspenders: match by pattern in case PIDs were reparented
   pkill -f "http.server ${PORT}" 2>/dev/null || true
@@ -83,10 +83,24 @@ fi
 ) &
 WATCHDOG_PID=$!
 
+# escape-to-quit: hal.html pings GET /__quit__ when Escape is pressed. The stock
+# static server can't route it (404s), but it logs the request line — so watch the
+# log and kill chrome on the first hit. Chrome exiting fires the cleanup trap, which
+# tears the whole kiosk down. (window.close() in the page is the primary path; this
+# is the deterministic backstop in case chrome blocks it.)
+( tail -Fn0 /tmp/discovery-server.log 2>/dev/null | grep -qm1 "__quit__" \
+    && pkill -KILL -f "user-data-dir=${PROFILE_DIR}" 2>/dev/null ) &
+QUITWATCH_PID=$!
+
 # Optional: thermal panel-cooling for the overheating TCON (off by default).
 #   DISCOVERY_COOLDOWN=1       → cycle mode (COOLDOWN_RUN_MIN / COOLDOWN_COOL_MIN)
 #   DISCOVERY_COOLDOWN=glitch  → randomized short on/off (GLITCH_* ranges)
+#   DISCOVERY_COOLDOWN=hybrid  → deep 10m/5m cycle + glitch + scene-advance inside ON
 case "${DISCOVERY_COOLDOWN:-0}" in
+  hybrid)
+    echo "[discovery] thermal cooldown: hybrid mode (deep cycle + glitch + scene-advance)"
+    "${HERE}/cooldown.sh" hybrid >/tmp/discovery-cooldown.log 2>&1 &
+    COOLDOWN_PID=$! ;;
   glitch)
     echo "[discovery] thermal cooldown: glitch mode (randomized short on/off)"
     "${HERE}/cooldown.sh" glitch >/tmp/discovery-cooldown.log 2>&1 &
