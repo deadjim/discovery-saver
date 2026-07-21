@@ -111,6 +111,10 @@
   @keyframes dataflick { 0%{opacity:1} 12%{opacity:.12} 26%{opacity:.85} 44%{opacity:.2} 60%{opacity:.95} 78%{opacity:.35} 100%{opacity:1} }
   .flick { animation: dataflick .26s linear 1; }
 
+  /* ── periodic trace flash — life-support oscilloscope blip, runs forever ── */
+  @keyframes traceflash { 0%,90%,100%{opacity:1} 92%{opacity:.18} 94%{opacity:.85} 96%{opacity:.32} 98%{opacity:.92} }
+  .traceflash { animation: traceflash 4.6s linear infinite; }
+
   /* ── scene-change flicker (whole stage, brief CRT blip) ─────── */
   @keyframes sceneflick { 0%{opacity:1;filter:brightness(1)} 8%{opacity:.05} 16%{opacity:.9;filter:brightness(2.2)} 30%{opacity:.15} 50%{opacity:1;filter:brightness(1)} }
   .sceneflick { animation: sceneflick .34s linear 1; }
@@ -125,6 +129,7 @@
 </head>
 <body>
 <div id="stage"></div>
+<div id="blackout" style="position:fixed;inset:0;background:#000;z-index:99;display:none;"></div>
 
 <script>
 "use strict";
@@ -137,8 +142,14 @@ const COL = {
 
 let DATA = null;
 let lastPush = 0;            // ms of last native-host data push (0 = none yet)
-const hist = { net: [], con: [] };
+const hist = { net: [], con: [], cpu: {}, temp: {} };   // cpu/temp = per-series buffers
 const HIST_LEN = 60;
+
+// push a value onto a keyed rolling buffer (used for the per-core / per-sensor traces)
+function pushSeries(store, key, v){
+  if(!store[key]) store[key]=[];
+  store[key].push(v); if(store[key].length>HIST_LEN) store[key].shift();
+}
 
 // apply a fresh data object: update rolling history + repaint active scene
 function ingest(d){
@@ -146,6 +157,8 @@ function ingest(d){
   DATA = d; const s = DATA.stats||{};
   hist.net.push((s["net.dn"]?.value??0)+(s["net.up"]?.value??0)); if(hist.net.length>HIST_LEN) hist.net.shift();
   hist.con.push(+(s["tcp.est"]?.raw||0)); if(hist.con.length>HIST_LEN) hist.con.shift();
+  Object.keys(s).filter(k=>/^cpu\.\d+$/.test(k)).forEach(k=>pushSeries(hist.cpu,k,s[k].value));
+  Object.keys(s).filter(k=>k.startsWith("temp.")).forEach(k=>pushSeries(hist.temp,k,s[k].value));
   if (SCENES[curIdx]) { try { SCENES[curIdx].render(); } catch(e){} }
 }
 
@@ -251,7 +264,8 @@ const gridScene = {
 //  QUAD SCENE — 4 big stats (rotating selection)
 // ═══════════════════════════════════════════════════════════════════════
 const QUAD_POOL = [
-  { label:"CPU",     tag:"GPC-01", col:COL.orange,  get:s=>[s["cpu.total"]?.raw, (s["cpu.total"]?.sub||"").toUpperCase()] },
+  { kind:"trace", label:"CPU CORES", tag:"GPC-01", col:COL.orange, foot:"CORES",   series:coreSeries },
+  { kind:"trace", label:"TEMP",      tag:"THM",    col:COL.gold,   foot:"SENSORS", series:tempSeries },
   { label:"MEM",     tag:"COR",    col:COL.blue,    get:s=>[s["mem.used"]?.raw, (s["mem.used"]?.sub||"").toUpperCase()] },
   { label:"CLD 5H",  tag:"QUOTA",  col:COL.red,     get:s=>[pctOf(s["claude.session_pct"]), resetOf(s["claude.session_pct"])] },
   { label:"CLD 7D O",tag:"OPUS",   col:COL.red,     get:s=>[pctOf(s["claude.opus_week_pct"]), "7D OPUS"] },
@@ -263,6 +277,66 @@ const QUAD_POOL = [
 ];
 function pctOf(x){ return x? String(Math.round(x.value*100)).padStart(2,"0")+"%":"—"; }
 function resetOf(x){ const m=/reset in ([^·]+)/i.exec(x?.sub||""); return m?"RESET "+m[1].trim().toUpperCase():"5H SESSION"; }
+
+// ── life-support trace builders (for QUAD time-series panels) ───────────────
+// one stacked trace per CPU core; .data is the rolling-history buffer.
+function coreSeries(s){
+  return Object.keys(s).filter(k=>/^cpu\.\d+$/.test(k))
+    .sort((a,b)=>+a.split(".")[1]-+b.split(".")[1])
+    .map(k=>({ label:"C"+k.split(".")[1], data:hist.cpu[k]||[], raw:s[k].raw }));
+}
+// one stacked trace per temp sensor. Compact lane label from the chip name;
+// append the sensor # when a chip has several (coretemp → COR1/COR2/COR3).
+function tempSeries(s){
+  const ents=Object.entries(s).filter(([k])=>k.startsWith("temp."));
+  const seen={}; ents.forEach(([k])=>{const c=k.split(".")[1]; seen[c]=(seen[c]||0)+1;});
+  return ents.map(([k,v])=>{
+    const seg=k.split("."), chip=seg[1], sn=(seg[2]||"").replace(/\D/g,"");
+    const label = seen[chip]>1 ? chip.toUpperCase().slice(0,3)+sn : chip.toUpperCase().slice(0,4);
+    return { label, data:hist.temp[k]||[], raw:v.raw };
+  });
+}
+
+// build an empty trace stack into a quad panel body (lanes added on first render)
+function buildTrace(panel, body){
+  const wrap=el("div");
+  wrap.style.cssText="display:flex;flex-direction:column;height:100%;width:100%;gap:clamp(2px,1.4cqh,8px);";
+  body.append(wrap); panel._traceWrap=wrap; panel._lanes=[];
+}
+// (re)paint the trace stack: one lane per series = left label, scrolling line, right readout.
+// Each lane carries an independently-phased periodic flash (random animation-delay).
+function renderTrace(panel, series){
+  const wrap=panel._traceWrap; if(!wrap) return;
+  if(panel._lanes.length!==series.length){
+    wrap.innerHTML=""; panel._lanes=[];
+    for(let i=0;i<series.length;i++){
+      const lane=el("div"); lane.style.cssText="flex:1 1 0;display:flex;align-items:center;gap:8px;min-height:0;";
+      const lbl=el("div"); lbl.style.cssText="font-family:'Orbitron';font-weight:700;font-size:clamp(7px,2.4cqw,12px);width:3.4em;flex:0 0 auto;letter-spacing:0.04em;line-height:1;white-space:nowrap;overflow:hidden;";
+      const svg=svgEl("svg",{viewBox:"0 0 200 40",preserveAspectRatio:"none",style:"flex:1 1 auto;height:100%;min-width:0;"});
+      svg.append(svgEl("line",{x1:0,y1:38,x2:200,y2:38,stroke:"currentColor","stroke-width":1,opacity:0.22,"vector-effect":"non-scaling-stroke"}));
+      const path=svgEl("path",{fill:"none",stroke:"currentColor","stroke-width":1.4,"vector-effect":"non-scaling-stroke"});
+      svg.append(path);
+      svg.classList.add("traceflash"); svg.style.animationDelay=(Math.random()*-4.6).toFixed(2)+"s";
+      const val=el("div"); val.style.cssText="font-family:'Orbitron';font-weight:500;font-size:clamp(7px,2.4cqw,12px);width:2.9em;flex:0 0 auto;text-align:right;opacity:0.85;line-height:1;white-space:nowrap;";
+      lane.append(lbl,svg,val); wrap.append(lane);
+      panel._lanes.push({lbl,path,val});
+    }
+  }
+  series.forEach((ser,i)=>{
+    const lane=panel._lanes[i]; if(!lane) return;
+    if(lane.lbl._last!==ser.label){ lane.lbl._last=ser.label; lane.lbl.textContent=ser.label; }
+    if(lane.val._last!==ser.raw){ lane.val._last=ser.raw; lane.val.textContent=ser.raw; }
+    const d=ser.data, n=d.length, W=200, H=40;
+    if(n<2){ lane.path.setAttribute("d",""); return; }
+    let dstr="";
+    for(let j=0;j<n;j++){
+      const x=(j/(HIST_LEN-1))*W;
+      const y=H-2-(Math.max(0,Math.min(1,d[j]))*(H-4));
+      dstr+=(j?"L":"M")+x.toFixed(1)+" "+y.toFixed(1);
+    }
+    lane.path.setAttribute("d",dstr);
+  });
+}
 let quadOffset = 0;
 const quadScene = {
   id:"quad",
@@ -274,16 +348,33 @@ const quadScene = {
       const dark = def.col===COL.gold||def.col===COL.light;
       const panel=el("div","panel"+(dark?" dark":"")); panel.style.setProperty("--c",def.col);
       const head=el("div","head"); head.append(el("span","label",def.label), el("span","tag",def.tag));
-      const body=el("div","body"); const big=el("div","big","—");
-      const sub=el("div"); sub.style.cssText="font-family:'Orbitron';font-weight:500;font-size:clamp(10px,2.2cqw,18px);opacity:0.8;margin-top:10px;white-space:nowrap;overflow:hidden;letter-spacing:0.1em;";
-      body.append(big,sub); const foot=el("div","foot"); foot.append(el("span",null,""),el("span","blink","■"));
-      panel.append(head,body,foot); q.append(panel);
-      this.cells.push({def,big,sub});
+      const body=el("div","body");
+      const foot=el("div","foot"); foot.append(el("span",null,""),el("span","blink","■"));
+      if(def.kind==="trace"){
+        buildTrace(panel, body);
+        panel.append(head,body,foot); q.append(panel);
+        this.cells.push({def,panel,foot:foot.firstChild,trace:true});
+      } else {
+        const big=el("div","big","—");
+        const sub=el("div"); sub.style.cssText="font-family:'Orbitron';font-weight:500;font-size:clamp(10px,2.2cqw,18px);opacity:0.8;margin-top:10px;white-space:nowrap;overflow:hidden;letter-spacing:0.1em;";
+        body.append(big,sub);
+        panel.append(head,body,foot); q.append(panel);
+        this.cells.push({def,big,sub});
+      }
     }
     stage.append(q);
   },
   render(){ const s=DATA?.stats||{}; if(!this.cells)return;
-    for(const c of this.cells){ const [v,sub]=c.def.get(s); setText(c.big, v||"—"); fitText(c.big,0.46); if(c.sub._last!==sub){c.sub._last=sub;c.sub.textContent=sub||"";} }
+    for(const c of this.cells){
+      if(c.trace){
+        const series=c.def.series(s)||[]; renderTrace(c.panel, series);
+        const ft=series.length+" "+(c.def.foot||"");
+        if(c.foot._last!==ft){ c.foot._last=ft; c.foot.textContent=ft; }
+        continue;
+      }
+      const [v,sub]=c.def.get(s); setText(c.big, v||"—"); fitText(c.big,0.46);
+      if(c.sub._last!==sub){c.sub._last=sub;c.sub.textContent=sub||"";}
+    }
   },
 };
 
@@ -421,7 +512,59 @@ if(lock!=null){ doCycle=false; const byId=SCENES.findIndex(s=>s.id===lock.toLowe
 
 showScene(startIdx, false);
 if(doCycle) scheduleNext();
+
+// External scene-advance trigger. cooldown.sh sends this keystroke (via xdotool,
+// XTEST → focused kiosk window) every time the panel returns from a glitch-off,
+// so the display type always changes on return. Resetting the cycle timer keeps
+// the next normal auto-cycle a full interval away from this manual advance.
+addEventListener("keydown", e=>{
+  if(e.key==="n" || e.key==="N" || e.key==="ArrowRight"){
+    showScene(curIdx+1);
+    if(doCycle) scheduleNext();
+  } else if(e.key==="Escape"){
+    // Escape hatch — quit the kiosk back to the desktop. Two paths, either of
+    // which makes chrome exit and fires launch.sh's cleanup: (1) ping a sentinel
+    // URL that launch.sh's quit-watcher sees in the server log and kills chrome;
+    // (2) close the app window directly.
+    try{ fetch("/__quit__",{cache:"no-store"}); }catch(_){}
+    try{ window.close(); }catch(_){}
+  }
+});
+
 poll(); setInterval(poll, 1000);
+
+// ═══════════════════════════════════════════════════════════════════════
+//  SOFTWARE GLITCH MODE
+// ═══════════════════════════════════════════════════════════════════════
+// Emulates cooldown.sh's hybrid-mode panel flicker for hosts that have no
+// thermal problem (the macOS saver, any plain browser): random on-stretches
+// punctuated by short full-black dropouts, with the scene advancing on every
+// return — the same "malfunctioning Discovery One display" look, purely
+// visual, no panel power control. Timings mirror hybrid: ON 12–100 s,
+// OFF 2–8 s. Enable with ?glitch=sw, or from a native host via
+// window.HALsetGlitch(true). Hosts using real hardware blanking (the Linux
+// kiosk under cooldown.sh) just leave this off.
+const blackout=document.getElementById("blackout");
+let glitchOn=false, glitchTimer=0;
+function glitchLoop(){
+  const onMs=(12+Math.random()*88)*1000;
+  glitchTimer=setTimeout(()=>{
+    blackout.style.display="block";
+    const offMs=(2+Math.random()*6)*1000;
+    glitchTimer=setTimeout(()=>{
+      blackout.style.display="none";
+      showScene(curIdx+1);              // display type always changes on return
+      if(doCycle) scheduleNext();       // keep next auto-cycle a full interval away
+      glitchLoop();
+    }, offMs);
+  }, onMs);
+}
+window.HALsetGlitch=function(on){
+  on=!!on; if(on===glitchOn) return;
+  glitchOn=on; clearTimeout(glitchTimer);
+  if(on) glitchLoop(); else blackout.style.display="none";
+};
+if(qp("glitch")==="sw") window.HALsetGlitch(true);
 </script>
 </body>
 </html>
