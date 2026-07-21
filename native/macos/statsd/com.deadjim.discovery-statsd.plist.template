@@ -1,0 +1,23 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<!-- LaunchAgent for discovery-statsd. Copy to ~/Library/LaunchAgents/, replace
+     __KEYCHAIN_PW__ with the login password (needed to unlock the login keychain
+     for the Claude quota read), then: launchctl bootstrap gui/$(id -u) <plist>.
+     Runs unsandboxed as the login user so procs/tcp/disk enumeration works. -->
+<!DOCTYPE plist PUBLIC "-//Apple//DTD PLIST 1.0//EN" "http://www.apple.com/DTDs/PropertyList-1.0.dtd">
+<plist version="1.0">
+<dict>
+  <key>Label</key><string>com.deadjim.discovery-statsd</string>
+  <key>ProgramArguments</key>
+  <array>
+    <string>/usr/bin/python3</string>
+    <string>/Users/claude/.local/bin/discovery-statsd.py</string>
+  </array>
+  <key>EnvironmentVariables</key>
+  <dict><key>HAL_KEYCHAIN_PW</key><string>__KEYCHAIN_PW__</string></dict>
+  <key>RunAtLoad</key><true/>
+  <key>KeepAlive</key><true/>
+  <key>LimitLoadToSessionType</key><string>Aqua</string>
+  <key>StandardErrorPath</key><string>/tmp/discovery-statsd.err</string>
+  <key>StandardOutPath</key><string>/tmp/discovery-statsd.out</string>
+</dict>
+</plist>

@@ -40,8 +40,15 @@ final class DiscoverySaverView: ScreenSaverView {
 
     // mark ready once the page finishes loading, then push immediately
     private lazy var navDelegate = NavDelegate { [weak self] in
-        self?.ready = true
-        self?.push()
+        guard let self else { return }
+        self.ready = true
+        // Software glitch: hal.html's emulation of the Linux kiosk's hardware
+        // panel flicker (random blackouts + scene change on return). Skip it in
+        // the tiny System Settings preview where dropouts just look broken.
+        if !self.isPreview {
+            self.webView.evaluateJavaScript("window.HALsetGlitch(true)", completionHandler: nil)
+        }
+        self.push()
     }
 
     override func startAnimation() {

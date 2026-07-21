@@ -13,6 +13,7 @@ final class Stats {
     private var prevProc: [pid_t: (cpuNs: UInt64, at: Double)] = [:]
     private var netPeak: Double = 1_000_000
     private let claude = ClaudeUsage.shared
+    private let sidecar = SidecarClient()
 
     func snapshotJSON() -> String? {
         var stats: [String: Any] = [:]
@@ -79,12 +80,40 @@ final class Stats {
             stats["claude.sonnet_week_pct"] = ["value": cu.sonnet,  "raw": "\(Int(cu.sonnet*100))%",  "sub": "7d sonnet · live", "kind": "urgent"]
         }
 
-        let root: [String: Any] = [
+        var root: [String: Any] = [
             "ts": now, "stats": stats, "procs": procs,
             "streams": ["conn": connLines],
         ]
+        // Overlay the out-of-sandbox sidecar (procs/tcp/disk/quota) written by
+        // discovery-statsd — the pieces this sandboxed process can't collect.
+        mergeSidecar(into: &root)
         guard let data = try? JSONSerialization.data(withJSONObject: root) else { return nil }
         return String(data: data, encoding: .utf8)
+    }
+
+    // ── sidecar overlay ──
+    // discovery-statsd (a normal LaunchAgent, unsandboxed) serves real
+    // procs/tcp/disk/quota over http://127.0.0.1:17624. SidecarClient polls it
+    // in the background; here we overlay those keys onto the native snapshot. If
+    // the daemon is down / the last fetch is stale (>10s) we fall back to the
+    // native (stubbed) values so panels never freeze.
+    private func mergeSidecar(into root: inout [String: Any]) {
+        guard let side = sidecar.latest(),
+              let ts = side["ts"] as? Double,
+              Date().timeIntervalSince1970 - ts < 10 else { return }
+
+        if var stats = root["stats"] as? [String: Any],
+           let sstats = side["stats"] as? [String: Any] {
+            for (k, v) in sstats { stats[k] = v }
+            root["stats"] = stats
+        }
+        if let procs = side["procs"] as? [[String: Any]], !procs.isEmpty {
+            root["procs"] = procs
+        }
+        if let streams = side["streams"] as? [String: Any],
+           let conn = streams["conn"] as? [String], !conn.isEmpty {
+            root["streams"] = ["conn": conn]
+        }
     }
 
     // ── CPU ticks via host_processor_info ──
@@ -209,5 +238,34 @@ final class Stats {
         if b >= 1e6 { return String(format: "%.1fM/s", b / 1e6) }
         if b >= 1e3 { return String(format: "%.1fK/s", b / 1e3) }
         return String(format: "%.0fB/s", b)
+    }
+}
+
+// Polls the discovery-statsd sidecar over localhost on a 1s background timer and
+// caches the last successful JSON object. Outbound/localhost network works from
+// inside the legacyScreenSaver sandbox (unlike writes to the container), so this
+// is how the out-of-sandbox procs/tcp/disk/quota reach the saver.
+final class SidecarClient {
+    private let url = URL(string: "http://127.0.0.1:17624/")!
+    private let lock = NSLock()
+    private var _cached: [String: Any]?
+    private var timer: Timer?
+
+    init() {
+        fetch()
+        timer = Timer.scheduledTimer(withTimeInterval: 1.0, repeats: true) { [weak self] _ in self?.fetch() }
+    }
+
+    func latest() -> [String: Any]? { lock.lock(); defer { lock.unlock() }; return _cached }
+
+    private func fetch() {
+        var req = URLRequest(url: url)
+        req.timeoutInterval = 3
+        req.cachePolicy = .reloadIgnoringLocalCacheData
+        URLSession.shared.dataTask(with: req) { [weak self] data, _, _ in
+            guard let self, let data,
+                  let obj = try? JSONSerialization.jsonObject(with: data) as? [String: Any] else { return }
+            self.lock.lock(); self._cached = obj; self.lock.unlock()
+        }.resume()
     }
 }
