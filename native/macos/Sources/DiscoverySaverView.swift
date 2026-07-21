@@ -27,10 +27,34 @@ final class DiscoverySaverView: ScreenSaverView {
 
         let cfg = WKWebViewConfiguration()
         cfg.suppressesIncrementalRendering = false
+        // WebKit decides the legacyScreenSaver appex's page is invisible/inactive
+        // and suspends the WebContent process moments after load, freezing the
+        // page on its first frame (no JS timers, no CSS animation, no data
+        // pushes — verified live on macOS 26: WebContent CPU flatlines and every
+        // screenshot is byte-identical). The old `_alwaysRunsAtForegroundPriority`
+        // escape hatch is gone from macOS 26's WebKit; its replacement is the
+        // public inactiveSchedulingPolicy (macOS 14+) plus a few private
+        // suppression toggles, each guarded by responds(to:) so a future WebKit
+        // removing one degrades gracefully instead of throwing through KVC.
+        let prefs = cfg.preferences
+        if #available(macOS 14.0, *) { prefs.inactiveSchedulingPolicy = .none }
+        if prefs.responds(to: Selector(("_setPageVisibilityBasedProcessSuppressionEnabled:"))) {
+            prefs.setValue(false, forKey: "pageVisibilityBasedProcessSuppressionEnabled")
+        }
+        if prefs.responds(to: Selector(("_setAppNapEnabled:"))) {
+            prefs.setValue(false, forKey: "appNapEnabled")
+        }
+        if prefs.responds(to: Selector(("_setHiddenPageDOMTimerThrottlingEnabled:"))) {
+            prefs.setValue(false, forKey: "hiddenPageDOMTimerThrottlingEnabled")
+        }
         webView = WKWebView(frame: bounds, configuration: cfg)
         webView.autoresizingMask = [.width, .height]
         webView.navigationDelegate = navDelegate
         if #available(macOS 12.0, *) { webView.underPageBackgroundColor = .black }
+        // Same fight, view-level: don't let an "occluded" window mark the page hidden.
+        if webView.responds(to: Selector(("_setWindowOcclusionDetectionEnabled:"))) {
+            webView.setValue(false, forKey: "windowOcclusionDetectionEnabled")
+        }
         addSubview(webView)
 
         if let url = Bundle(for: type(of: self)).url(forResource: "hal", withExtension: "html") {
